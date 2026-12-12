@@ -161,17 +161,22 @@ def popular_memes():
     count = int(request.args.get('count', 20))
 
     # Get results corresponding to the current page
-    response = requests.get(
-        app.config['API_ENDPOINT']+'/popular_memes',
-        params={'count': count }
-    )
-    if response.status_code == 200: 
-        results = response.json()
-        return render_template(
-            'pages/popular_memes.html',
-            title='Meme search - Popular memes',
-            results=results
+    try:
+        response = requests.get(
+            app.config['API_ENDPOINT']+'/popular_memes',
+            params={'count': count },
+            timeout=10
         )
+        if response.status_code == 200: 
+            results = response.json()
+            return render_template(
+                'pages/popular_memes.html',
+                title='Meme search - Popular memes',
+                results=results
+            )
+    except requests.exceptions.RequestException:
+        pass
+        
     return redirect(url_for('index'))
 
 @app.route('/search')
@@ -194,19 +199,23 @@ def search():
     if mode in ['image', 'url', 'template']:
         threshold = 15
 
-    # Make API calls here
-    response = requests.get(
-        app.config['API_ENDPOINT']+'/search',
-        params={'query': query, 'count': count,
-                'mode': mode, 'threshold': threshold}
-    )
-    if response.status_code == 200:
-        try:
-            response_json = response.json()
-            results = response_json['results']
-            valid_results = response_json['valid_results']
-        except:
-            pass  # Results are empty
+    # Make API calls safely
+    try:
+        response = requests.get(
+            app.config['API_ENDPOINT']+'/search',
+            params={'query': query, 'count': count,
+                    'mode': mode, 'threshold': threshold},
+            timeout=60
+        )
+        if response.status_code == 200:
+            try:
+                response_json = response.json()
+                results = response_json['results']
+                valid_results = response_json['valid_results']
+            except:
+                pass  # Results are empty
+    except requests.exceptions.RequestException:
+        pass # The backend API is down or abruptly closed the connection
 
     after_title = query if mode not in [
         'image', 'url', 'template'] else 'Similar memes'

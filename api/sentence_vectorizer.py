@@ -36,3 +36,15 @@ class SentenceVectorizer():
         vec = self.model.encode([img])[0]
         vec = vec / (np.linalg.norm(vec) + self.eps)
         return vec
+
+    def encode_images(self, images):
+        '''
+        Batch-embeds a list of PIL Images using CLIP, vastly outperforming sequential CPU calls
+        '''
+        if self.model is None or not images:
+            return np.array([])
+            
+        vecs = self.model.encode(images)
+        norms = np.linalg.norm(vecs, axis=1, keepdims=True) + self.eps
+        vecs = vecs / norms
+        return vecs

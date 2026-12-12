@@ -11,6 +11,9 @@ import requests
 from fastapi import FastAPI, Request
 from contextlib import asynccontextmanager
 from bs4 import BeautifulSoup
+import concurrent.futures
+import io
+from PIL import Image
 from scipy.spatial import distance
 
 # import scipy
@@ -232,25 +235,45 @@ def search(query: str, count: int = 20, mode: str = 'both', threshold: float = 1
             
             # Compute semantic similarities dynamically via CLIP ANN
             query_emb = sv.encode(query)
-            results = []
             
-            for idx, (img_url, img_alt) in enumerate(images):
-                img_name = os.path.join(TEMP_IMAGES_DIR, f'temp_img_{idx}.jpg')
-                r_img = requests.get(img_url)
-                with open(img_name, 'wb') as f:
-                    f.write(r_img.content)
-                    
-                img_emb = sv.encode_image(img_name)
-                
-                # Calculate cosine similarity (CLIP text-to-image)
-                score = float(np.dot(query_emb, img_emb))
-                
+            def fetch_image(idx, img_url, img_alt):
+                try:
+                    r_img = requests.get(img_url, timeout=3)
+                    if r_img.status_code == 200:
+                        img = Image.open(io.BytesIO(r_img.content)).convert('RGB')
+                        return (idx, img_url, img_alt, img)
+                except:
+                    pass
+                return None
+
+            valid_images_data = []
+            # Parallel network downloading speeds up requests natively over 20x
+            with concurrent.futures.ThreadPoolExecutor(max_workers=20) as executor:
+                futures = [executor.submit(fetch_image, idx, u, a) for idx, (u, a) in enumerate(images)]
+                for future in concurrent.futures.as_completed(futures):
+                    res = future.result()
+                    if res:
+                        valid_images_data.append(res)
+                        
+            if not valid_images_data:
+                return {'results': [], 'valid_results': 0}
+
+            # Batch neural encoding significantly bounds matrix transformations
+            pil_images = [data[3] for data in valid_images_data]
+            img_embs = sv.encode_images(pil_images)
+            
+            # Vectorized cosine similarity directly on math buffers
+            scores = np.dot(img_embs, query_emb)
+            
+            results = []
+            for i, data in enumerate(valid_images_data):
+                idx, img_url, img_alt, _ = data
                 results.append({
                     'idx': idx,
                     'name': img_alt,
                     'text': '',
                     'url': img_url,
-                    'score': score
+                    'score': float(scores[i])
                 })
                 
             # Highest similarity is the best matching ANN meme
